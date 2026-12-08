@@ -1,25 +1,91 @@
 ---
-title: "Reproducible Research: Peer Assessment 1"
-output: 
-  html_document:
-    keep_md: true
+title: "Reproducible Research: Activity Monitoring Analysis"
+output: html_document
 ---
-
 
 ## Loading and preprocessing the data
 
-
+```{r setup, echo=TRUE}
+knitr::opts_chunk$set(echo = TRUE, fig.path = "figure/", dev = "png",
+                      fig.width = 8, fig.height = 5)
+activity <- read.csv(unz("activity.zip", "activity.csv"),
+                     na.strings = "NA")
+activity$date <- as.Date(activity$date)
+stopifnot(nrow(activity) == 17568)
+head(activity)
+```
 
 ## What is mean total number of steps taken per day?
 
+Exclude missing measurements and days with no observations.
 
+```{r daily, echo=TRUE}
+daily <- aggregate(steps ~ date, data = activity, FUN = sum)
+breaks <- seq(0, 25000, by = 2500)
+hist(daily$steps, breaks = breaks, col = "steelblue",
+     main = "Daily steps (observed data)", xlab = "Total daily steps")
+mean(daily$steps)
+median(daily$steps)
+```
+
+The observed mean is `r round(mean(daily$steps), 2)` steps per day;
+the median is `r median(daily$steps)` steps.
 
 ## What is the average daily activity pattern?
 
+```{r interval, echo=TRUE}
+interval_mean <- aggregate(steps ~ interval, data = activity, FUN = mean)
+plot(interval_mean$interval, interval_mean$steps, type = "l",
+     xlab = "Five-minute interval (HHMM)", ylab = "Mean steps",
+     main = "Average daily activity", col = "steelblue")
+interval_mean[which.max(interval_mean$steps), ]
+```
 
+The most active interval is `r sprintf("%04d", interval_mean$interval[which.max(interval_mean$steps)])`
+(HHMM).
 
 ## Imputing missing values
 
+```{r imputation, echo=TRUE}
+missing <- is.na(activity$steps)
+sum(missing)
+filled <- activity
+filled$steps[missing] <- interval_mean$steps[
+  match(filled$interval[missing], interval_mean$interval)]
+stopifnot(!anyNA(filled$steps))
+daily_filled <- aggregate(steps ~ date, data = filled, FUN = sum)
+hist(daily_filled$steps, breaks = breaks, col = "steelblue",
+     main = "Daily steps after imputation", xlab = "Total daily steps")
+mean(daily_filled$steps)
+median(daily_filled$steps)
+```
 
+There are `r sum(missing)` missing measurements. Replace each missing
+value with the mean for its corresponding five-minute interval, calculated
+from available observations. All original nonmissing measurements are retained.
+After imputation, the mean is `r round(mean(daily_filled$steps), 2)` and
+the median is `r round(median(daily_filled$steps), 2)` steps per day.
+The mean is essentially unchanged while the median shifts slightly toward the mean.
+Imputing interval means adds days with typical activity and can reduce
+estimated variability; the imputed measurements are not new observations.
 
 ## Are there differences in activity patterns between weekdays and weekends?
+
+```{r daytype, echo=TRUE, fig.height=7}
+filled$daytype <- factor(ifelse(as.POSIXlt(filled$date)$wday %in% c(0, 6),
+                                "weekend", "weekday"),
+                          levels = c("weekday", "weekend"))
+by_type <- aggregate(steps ~ interval + daytype, data = filled, FUN = mean)
+op <- par(mfrow = c(2, 1), mar = c(4, 4, 2, 1))
+for (kind in c("weekend", "weekday")) {
+  d <- subset(by_type, daytype == kind)
+  plot(d$interval, d$steps, type = "l", ylim = c(0, max(by_type$steps)),
+       main = kind, xlab = "Five-minute interval (HHMM)",
+       ylab = "Mean steps", col = "steelblue")
+}
+par(op)
+```
+
+Weekdays show a pronounced morning peak; weekend activity is more spread
+throughout the day. This is a descriptive comparison of one participant,
+not a population-level inference.
